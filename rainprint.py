@@ -1,4 +1,4 @@
-"""Rainprint | 雨印 — deterministic, loopable particle prints."""
+"""Rainprint turns still images into looping monochrome GIFs."""
 import argparse
 import math
 import sys
@@ -142,34 +142,39 @@ def bounded(kind, lo, hi):
     def parse(text):
         v = kind(text)
         if not lo <= v <= hi:
-            raise argparse.ArgumentTypeError(f"取值范围 {lo} … {hi}")
+            raise argparse.ArgumentTypeError(f"choose a value between {lo} and {hi}")
         return v
     return parse
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="rainprint", description="雨印 | 静态图片批量转黑白点阵雨幕 GIF",
-                                formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("source", type=Path, help="图片文件或目录")
-    p.add_argument("-o", "--out", type=Path, default=Path("rainprint-out"), help="输出目录")
-    p.add_argument("-r", "--recursive", action="store_true", help="包含子目录")
-    p.add_argument("--overwrite", action="store_true", help="替换已有成品")
-    p.add_argument("--invert", action="store_true", help="反转明暗，适合白底图")
-    p.add_argument("--size", type=bounded(int, 32, 1280), default=512, help="最长边像素上限")
+    p = argparse.ArgumentParser(
+        prog="rainprint",
+        description="Turn still images into looping GIFs with shimmering dots, rain and drift.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument("source", type=Path, help="Image file or folder")
+    p.add_argument("-o", "--out", type=Path, default=Path("rainprint-out"), help="Output folder")
+    p.add_argument("-r", "--recursive", action="store_true", help="Include subfolders")
+    p.add_argument("--overwrite", action="store_true", help="Replace existing GIFs")
+    p.add_argument("--invert", action="store_true", help="Invert brightness for light backgrounds")
+    p.add_argument("--size", type=bounded(int, 32, 1280), default=512,
+                   help="Maximum length of the longest edge in pixels (32 to 1280)")
     for key, lo, hi, help_text in [
-        ("density", 0, 2.5, "白点密度，0 只留雨"),
-        ("gamma", 0.2, 4, "越大暗部留黑越多"),
-        ("flicker", 0, 1, "闪动强度"),
-        ("rain", 0, 4, "雨量"),
-        ("angle", -65, 65, "雨线与竖直方向夹角，正值向右"),
-        ("drift", 0, 3, "下半部风散强度"),
-        ("seconds", 0.5, 10, "一轮秒数"),
-        ("fps", 4, 30, "每秒帧数"),
-        ("seed", 0, 2**32 - 1, "随机种子"),
+        ("density", 0, 2.5, "Dot density. Set to 0 for rain alone"),
+        ("gamma", 0.2, 4, "Higher values deepen shadows"),
+        ("flicker", 0, 1, "How much the dots change in brightness"),
+        ("rain", 0, 4, "Rain intensity. Set to 0 to disable rain"),
+        ("angle", -65, 65, "Degrees from vertical. Positive angles tilt rain to the right"),
+        ("drift", 0, 3, "Strength of the wind effect near the bottom"),
+        ("seconds", 0.5, 10, "Loop duration in seconds"),
+        ("fps", 4, 30, "Frames per second"),
+        ("seed", 0, 2**32 - 1, "Random seed for the dot and rain patterns"),
     ]:
         value = getattr(Style, key)
         kind = int if key in ("fps", "seed") else float
-        p.add_argument("--" + key, type=bounded(kind, lo, hi), default=value, help=help_text)
+        p.add_argument("--" + key, type=bounded(kind, lo, hi), default=value,
+                       help=f"{help_text} ({lo} to {hi})")
     args = p.parse_args(argv)
     s = Style(**{k: getattr(args, k) for k in Style.__annotations__})
     src = args.source
@@ -180,25 +185,25 @@ def main(argv=None):
     elif src.is_file() and src.suffix.lower() in EXTENSIONS:
         files, root = [src], src.parent
     else:
-        p.error("路径不存在或格式不支持")
+        p.error(f"Path does not exist or image format is unsupported: {src}")
     if not files:
-        p.error("目录中没有支持的图片")
+        p.error(f"No supported images found in {src}")
     failed = skipped = 0
     for i, path in enumerate(files, 1):
         dest = args.out / path.relative_to(root).parent / (path.name + ".gif")
         print(f"[{i}/{len(files)}] {path}", flush=True)
         if dest.is_file() and not args.overwrite:
-            print(f"  跳过已有文件 {dest}")
+            print(f"  Skipping existing file: {dest}")
             skipped += 1
             continue
         try:
             tone = read_tone(path, args.size, args.invert)
             save_loop(Print(tone, s), dest)
-            print(f"  → {dest}")
+            print(f"  Saved {dest}")
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
-            print(f"  失败 {path}: {error}", file=sys.stderr)
+            print(f"  Failed to convert {path}: {error}", file=sys.stderr)
             failed += 1
-    print(f"完成 {len(files)-failed-skipped} 张，跳过 {skipped} 张，失败 {failed} 张")
+    print(f"Converted {len(files) - failed - skipped}, skipped {skipped}, failed {failed}")
     return int(failed > 0)
 
 
